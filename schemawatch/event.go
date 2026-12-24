@@ -11,7 +11,7 @@ type EventType string
 const (
 	EventTableAdd           EventType = "table_add"
 	EventTableDrop          EventType = "table_drop"
-	EventTableAutoIncrement EventType = "table_auto_increment" // 自增计数增长，插入数据就会引起，通常需要排除
+	EventTableAutoIncrement EventType = "table_auto_increment" // 自增计数增长，插入数据就会引起，ExcludeEvents 为空时默认排除
 	EventTableComment       EventType = "table_comment"
 	EventTableCharset       EventType = "table_charset"
 	EventTableCollation     EventType = "table_collation"
