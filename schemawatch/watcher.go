@@ -27,7 +27,9 @@ type Config struct {
 	Include []*regexp.Regexp // 包含的表名正则
 	Exclude []*regexp.Regexp // 排除的表名正则
 
-	ExcludeEvents []EventType // 不触发的事件类型，例如 EventTableAutoIncrement
+	// ExcludeEvents 不触发的事件类型，为空时默认排除 EventTableAutoIncrement；
+	// 不为空时完全按传入的来，仍要排除自增计数需自己加上
+	ExcludeEvents []EventType
 
 	// Handler 每次检查有变化时调用一次，events 为本次的全部变化。
 	// 返回 error 时，本次变化会在下次检查时重新触发
@@ -54,14 +56,22 @@ func New(db *sql.DB, cfg Config) (*Watcher, error) {
 	if cfg.Handler == nil {
 		return nil, fmt.Errorf("事件处理方法 Handler 不能为空")
 	}
-	if cfg.Interval <= 0 {
-		cfg.Interval = defaultInterval
-	}
+	cfg.setDefaults()
 	drv, err := mysql.Open(db)
 	if err != nil {
 		return nil, fmt.Errorf("初始化 atlas 失败: %w", err)
 	}
 	return &Watcher{db: db, inspector: drv, differ: drv, cfg: cfg}, nil
+}
+
+// setDefaults 补上没有填写的配置
+func (c *Config) setDefaults() {
+	if c.Interval <= 0 {
+		c.Interval = defaultInterval
+	}
+	if len(c.ExcludeEvents) == 0 {
+		c.ExcludeEvents = []EventType{EventTableAutoIncrement} // 插入数据就会触发，默认排除
+	}
 }
 
 // Run 按间隔循环检查，阻塞直到 ctx 结束；单次检查失败只记录日志，下次继续

@@ -46,7 +46,8 @@ func main() {
 		Include:  []*regexp.Regexp{regexp.MustCompile(`^order_`)},
 		Exclude:  []*regexp.Regexp{regexp.MustCompile(`_bak$`)},
 		ExcludeEvents: []schemawatch.EventType{
-			schemawatch.EventTableAutoIncrement, // 插入数据就会触发，建议排除
+			schemawatch.EventTableAutoIncrement, // 插入数据就会触发；整个 ExcludeEvents 不填时默认排除它，填了就要自己写上
+			schemawatch.EventColumnComment,
 		},
 		Handler: onSchemaChange,
 	})
@@ -85,7 +86,7 @@ func onSchemaChange(ctx context.Context, events []schemawatch.Event) error {
 | `Tables` | 固定表名 | 和 `Include` 都不填时监控全部表 |
 | `Include` | 包含的表名正则，与 `Tables` 命中一个即可 | 同上 |
 | `Exclude` | 排除的表名正则，优先级最高 | 不排除 |
-| `ExcludeEvents` | 不触发的事件类型，全部类型见 `schemawatch/event.go` | 全部触发 |
+| `ExcludeEvents` | 不触发的事件类型，全部类型见 `schemawatch/event.go`。填了就完全按填的来，仍要排除自增计数需自己写上 `EventTableAutoIncrement` | 只排除 `EventTableAutoIncrement` |
 | `Handler` | 处理变化的方法 | 必填 |
 
 ### 运行方式

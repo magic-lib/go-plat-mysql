@@ -45,6 +45,24 @@ func newOrders(autoInc int64, columns ...*schema.Column) *schema.Table {
 	return schema.NewTable("orders").AddAttrs(&mysql.AutoIncrement{V: autoInc}).AddColumns(columns...)
 }
 
+func TestSetDefaults(t *testing.T) {
+	tests := []struct {
+		name     string
+		in, want []EventType
+	}{
+		{"不传", nil, []EventType{EventTableAutoIncrement}},
+		{"空切片", []EventType{}, []EventType{EventTableAutoIncrement}},
+		{"传了就按传的来", []EventType{EventColumnComment}, []EventType{EventColumnComment}},
+	}
+	for _, tt := range tests {
+		cfg := Config{ExcludeEvents: tt.in}
+		cfg.setDefaults()
+		if !reflect.DeepEqual(cfg.ExcludeEvents, tt.want) || cfg.Interval != defaultInterval {
+			t.Errorf("%s: got %v %v, want %v", tt.name, cfg.ExcludeEvents, cfg.Interval, tt.want)
+		}
+	}
+}
+
 func TestCompare(t *testing.T) {
 	ctx := context.Background()
 	var (
