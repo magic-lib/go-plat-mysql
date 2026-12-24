@@ -6,8 +6,8 @@ require (
 	ariga.io/atlas v0.36.1
 	github.com/Masterminds/squirrel v1.5.4
 	github.com/go-sql-driver/mysql v1.10.2
-	github.com/magic-lib/go-plat-startupcfg v1.20260210.2-0.20261017135711-8445ab97b410
-	github.com/magic-lib/go-plat-utils v1.20261102.2-0.20261220105222-9af41bb2a58f
+	github.com/magic-lib/go-plat-startupcfg v1.0.2026122401
+	github.com/magic-lib/go-plat-utils v1.0.2026122402
 	github.com/orcaman/concurrent-map/v2 v2.0.1
 	github.com/samber/lo v1.53.0
 	github.com/urfave/cli/v2 v2.27.7
