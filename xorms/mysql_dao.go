@@ -24,6 +24,7 @@ type Dao struct {
 	//如果有事务，则将使用
 	daoSessionLock sync.Mutex
 	daoSession     *xorm.Session
+	inTx           bool // 由 Transaction 创建，只属于一个事务，查询也走该事务
 }
 
 // TransCallback 事务回调函数
@@ -173,27 +174,55 @@ func (m *Dao) GetWhere(whereStr string, argList []any, info any) (bool, error) {
 	return m.engine.Where(whereStr, argList...).Get(info)
 }
 
-// TransAction 事务
+// Transaction 事务，每次使用独立的 Dao，可以并发调用。
+// 回调里必须使用 tx 操作数据库，且 tx 不能跨 goroutine 共用；回调返回 error 或 panic 时回滚
+func (m *Dao) Transaction(callback func(tx *Dao) error) error {
+	if m.inTx {
+		return fmt.Errorf("事务内不支持再开启事务")
+	}
+	session := m.engine.NewSession()
+	defer func() { _ = session.Close() }()
+
+	if err := session.Begin(); err != nil {
+		return fmt.Errorf("开启事务失败: %w", err)
+	}
+	if err := callback(&Dao{connect: m.connect, ctx: m.ctx, engine: m.engine, daoSession: session, inTx: true}); err != nil {
+		if rollbackErr := session.Rollback(); rollbackErr != nil {
+			return fmt.Errorf("%w，回滚失败: %w", err, rollbackErr)
+		}
+		return err
+	}
+	return session.Commit()
+}
+
+// TransAction 事务，执行期间 Dao 不能被其他 goroutine 共用，并发场景请使用 Transaction
 func (m *Dao) TransAction(callback TransCallback) error {
+	if m.inTx {
+		return fmt.Errorf("事务内不支持再开启事务")
+	}
 	session := m.engine.NewSession()
 	defer func(session *xorm.Session) {
 		_ = session.Close()
 	}(session)
 
 	if err := session.Begin(); err != nil {
-		return fmt.Errorf("fail to session begin：" + err.Error())
+		return fmt.Errorf("fail to session begin：%w", err)
 	}
 
-	m.daoSessionLock.Lock()
-	m.daoSession = session
-	err := callback(session)
-	m.daoSession = nil
-	m.daoSessionLock.Unlock()
-	if err != nil {
+	if err := m.runInSession(session, callback); err != nil {
 		_ = session.Rollback()
 		return err
 	}
 	return session.Commit()
+}
+
+// runInSession 执行事务回调，回调 panic 时也要释放锁，否则后续事务会一直等待
+func (m *Dao) runInSession(session *xorm.Session, callback TransCallback) error {
+	m.daoSessionLock.Lock()
+	defer m.daoSessionLock.Unlock()
+	m.daoSession = session
+	defer func() { m.daoSession = nil }()
+	return callback(session)
 }
 
 // GetListByMap 通过对象查询列表
@@ -215,7 +244,12 @@ func (m *Dao) GetListByMap(info map[string]any, bean any) ([]map[string]string, 
 			newInfo[name] = val
 		}
 	}
-	tempStatement := m.engine.Table(bean)
+	var tempStatement *xorm.Session
+	if m.inTx {
+		tempStatement = m.daoSession.Table(bean)
+	} else {
+		tempStatement = m.engine.Table(bean)
+	}
 
 	stat := new(sqlstatement.Statement)
 	whereString, dataList := stat.GenerateWhereClauseByMap(newInfo)
@@ -231,6 +265,14 @@ func (m *Dao) GetListByMap(info map[string]any, bean any) ([]map[string]string, 
 	return retMap, nil
 }
 
+// query 执行查询，Transaction 创建的 Dao 走事务连接
+func (m *Dao) query(sqlOrArgs ...any) ([]map[string][]byte, error) {
+	if m.inTx {
+		return m.daoSession.Query(sqlOrArgs...)
+	}
+	return m.engine.Query(sqlOrArgs...)
+}
+
 func (m *Dao) explainSqlHandle(sqlOrArgs ...any) {
 	if len(sqlOrArgs) == 0 {
 		return
@@ -244,7 +286,7 @@ func (m *Dao) explainSqlHandle(sqlOrArgs ...any) {
 	oldSql := sqlOrArgs[0]
 
 	sqlOrArgs[0] = fmt.Sprintf("%s %s", "EXPLAIN", sqlOrArgs[0])
-	retList, err := m.engine.Query(sqlOrArgs...)
+	retList, err := m.query(sqlOrArgs...)
 	if err != nil {
 		logs.DefaultLogger().Error(sqlOrArgs[0], err.Error())
 		return
@@ -317,7 +359,7 @@ func (m *Dao) SqlQuery(sqlStr string, args ...any) ([]map[string]string, error) 
 	if args != nil && len(args) > 0 {
 		queryParam = append(queryParam, args...)
 	}
-	retList, err := m.engine.Query(queryParam...)
+	retList, err := m.query(queryParam...)
 	if err != nil {
 		logs.DefaultLogger().Error("SqlQuery Error:", err.Error(), sqlStr, m.engine)
 		return nil, err

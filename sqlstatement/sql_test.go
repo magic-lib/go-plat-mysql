@@ -102,8 +102,8 @@ func TestGenerateWhereClause(t *testing.T) {
 }
 
 type AgeKey struct {
-	Name *string "json:`name`"
-	Age  int     "json:`age`"
+	Name *string `json:"name"`
+	Age  int     `json:"age"`
 }
 
 func TestGenerateWhereClause1(t *testing.T) {
